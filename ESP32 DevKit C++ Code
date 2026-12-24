@@ -1,0 +1,65 @@
+#include <WiFi.h>
+#include <WiFiUdp.h>
+
+// --- Update these 3 lines ---
+const char* ssid = "YOUR_WIFI_NAME";
+const char* password = "YOUR_WIFI_PASSWORD";
+const char* laptopIP = "192.168.1.100"; // Your laptop's IPv4 address
+const int udpPort = 4210;
+
+const int TILT_PIN = 27;
+const int LED_PIN = 2; // ESP32 onboard LED
+
+WiFiUDP udp;
+
+int lastStableState = -1;
+int lastReading = -1;
+unsigned long lastDebounceTime = 0;
+const unsigned long debounceDelay = 60; // ms
+
+void sendAngle(int angle) {
+  udp.beginPacket(laptopIP, udpPort);
+  udp.print(angle);
+  udp.endPacket();
+
+  Serial.print("Tilt state -> Sent servo angle: ");
+  Serial.println(angle);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(TILT_PIN, INPUT);
+  pinMode(LED_PIN, OUTPUT);
+
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to Wi-Fi");
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nWi-Fi connected!");
+}
+
+void loop() {
+  int reading = digitalRead(TILT_PIN);
+
+  if (reading != lastReading) {
+    lastDebounceTime = millis();
+  }
+
+  if ((millis() - lastDebounceTime) > debounceDelay) {
+    if (reading != lastStableState) {
+      lastStableState = reading;
+
+      if (lastStableState == HIGH) {
+        digitalWrite(LED_PIN, HIGH);
+        sendAngle(0);    // Tilted LEFT -> Servo turns LEFT (0°)
+      } else {
+        digitalWrite(LED_PIN, LOW);
+        sendAngle(180);  // Tilted RIGHT -> Servo turns RIGHT (180°)
+      }
+    }
+  }
+
+  lastReading = reading;
+}
