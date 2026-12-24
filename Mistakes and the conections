@@ -1,0 +1,128 @@
+Here is a complete `README.md` you can copy and paste directly into your GitHub repository. All personal credentials are kept out of it so it's completely safe to publish.
+
+```markdown
+# Wireless Hand-Tilt Controlled Servo Motor (ESP32 + Arduino Uno + Laptop Bridge)
+
+A wireless gesture-controlled servo project where tilting a hand-mounted **ESP32 + Tilt Sensor** turns an externally connected **SG90 Servo Motor** on an **Arduino Uno** left and right—with **no physical wires** between the ESP32 and the servo.
+
+Because a standard Arduino Uno has no built-in Wi-Fi or Bluetooth, this project uses a **laptop running a Python script** as a real-time **Wi-Fi UDP -> USB Serial bridge**, allowing the entire project to be built with zero extra wireless modules.
+
+---
+
+## System Architecture
+
+```text
+[Hand Unit - Wireless]                 [Laptop Bridge]                  [Servo Unit]
+Tilt Sensor + Resistor                 Python (bridge.py)               Arduino Uno + SG90 Servo
+        │                                      │                                   │
+   ESP32 DevKit  ──(Wi-Fi UDP :4210)──▶  UDP Listener  ──(USB Serial 115200)──▶  Pin 9 PWM
+
+```
+
+1. **Hand Unit (Transmitter):** The ESP32 reads the tilt sensor on `GPIO 27` (with a 60 ms software debounce), toggles its onboard blue LED (`GPIO 2`) as a status indicator, and sends `"0"` (Left) or `"180"` (Right) over Wi-Fi UDP to port `4210`.
+2. **Laptop Bridge:** A Python script (`bridge.py`) listens on UDP port `4210` and forwards each angle over USB Serial (`115200` baud) to the Arduino Uno.
+3. **Servo Unit (Receiver):** The Arduino Uno reads the incoming angle and rotates the SG90 servo motor on `Pin 9`.
+
+---
+
+## Hardware Used
+
+* 1× **ESP32 DevKit** (hand transmitter)
+* 1× **Tilt Sensor (SW-520D)**
+* 1× **Resistor** (1 kΩ–10 kΩ pull-down resistor for a 2-pin tilt switch)
+* 1× **Arduino Uno** (servo receiver)
+* 1× **SG90 Micro Servo Motor**
+* 1× **Laptop** (Wi-Fi UDP to USB Serial bridge) + **USB Power Bank** (to power the ESP32 cordlessly)
+
+---
+
+## Wiring Connections
+
+### 1. Hand Unit (ESP32 + 2-Pin Tilt Sensor + Resistor)
+
+| Component Pin | ESP32 Pin | Notes |
+| --- | --- | --- |
+| Tilt Sensor Pin 1 | `3V3` | 3.3V logic power |
+| Tilt Sensor Pin 2 | `GPIO 27` (`D27`) + Resistor leg 1 | Signal input |
+| Resistor leg 2 | `GND` | Pull-down resistor (prevents floating pin noise) |
+
+*(Note: If using a 3-pin tilt sensor module, skip the external resistor and connect `VCC -> 3V3`, `GND -> GND`, `DO -> GPIO 27`.)*
+
+### 2. Servo Unit (Arduino Uno + SG90 Servo)
+
+| SG90 Wire | Arduino Uno Pin |
+| --- | --- |
+| Orange / Yellow (Signal) | `Pin 9` |
+| Red (VCC) | `5V` |
+| Brown / Black (GND) | `GND` |
+
+---
+
+## Software & Tools Required
+
+* **Arduino IDE 2.x**
+* Board Package: `esp32` by Espressif Systems (installed via Boards Manager).
+* Libraries: **None to install** — uses built-in `WiFi.h`, `WiFiUdp.h`, and `Servo.h`.
+
+
+* **VS Code** + **Python 3**
+* Extension: `Python` by Microsoft.
+* Package: `pyserial` (`py -m pip install pyserial`).
+
+
+* **Windows Firewall Rule** (run once in PowerShell as Administrator):
+```powershell
+New-NetFirewallRule -DisplayName "ESP32 UDP 4210" -Direction Inbound -Protocol UDP -LocalPort 4210 -Action Allow
+
+```
+
+
+
+---
+
+## How to Run (Quick Refresh)
+
+1. Connect both the laptop and ESP32 to the same **2.4 GHz Wi-Fi network**.
+2. Run `ipconfig` on the laptop and copy the Wi-Fi **IPv4 Address** (`192.168.x.x`) into `laptopIP` in `esp32_tilt_tx.ino`.
+3. Upload `uno_servo_rx.ino` to the Arduino Uno and `esp32_tilt_tx.ino` to the ESP32.
+4. **Close Arduino IDE** (so the Uno's COM port isn't locked).
+5. Set `ARDUINO_PORT` in `bridge.py` to the Uno's COM port and run `py bridge.py` in VS Code.
+6. Power the ESP32 from a USB power bank and tilt left/right to move the servo wirelessly.
+
+---
+
+## Mistakes I Made & Lessons Learned
+
+Documenting every bug I ran into while building this so I don't repeat them in future projects:
+
+1. **Assuming Arduino Uno could talk to ESP32 wirelessly on its own:** Standard Arduino Uno/Nano boards have no Wi-Fi or Bluetooth hardware. Without buying an HC-05 module or a second ESP32, using my laptop as a Wi-Fi-to-USB bridge solved it with zero extra parts.
+2. **`Missing FQBN` compilation error in Arduino IDE:** Tried compiling before selecting the actual board (`Arduino Uno` / `DOIT ESP32 DEVKIT V1`) in Arduino IDE's top board dropdown.
+3. **C++ string quotes & MAC vs. IPv4 mix-up:**
+* Forgot double quotes (`"..."`) around `ssid`, `password`, and `laptopIP`, causing `stray '@' in program` and type errors.
+* Initially pasted my laptop's **MAC (Physical) address** (`XX:XX:XX:XX:XX:XX`) instead of the **IPv4 address** (`192.168.x.x`) from `ipconfig`.
+* **Security lesson:** Always mask Wi-Fi credentials before sharing error logs or pushing code to GitHub.
+
+
+4. **VS Code Restricted Mode hiding Python commands:** Opening the folder in Restricted Mode grayed out the Python extension and hid `Python: Select Interpreter` until I clicked **Trust** on the workspace.
+5. **`pip` not recognized in VS Code PowerShell:** Fixed by installing Python cleanly into PATH, restarting VS Code, and using `py -m pip install pyserial`.
+6. **COM port `PermissionError: Access is denied`:** Left Arduino IDE's Serial Monitor open on the Uno's COM port while running `bridge.py`. On Windows, only one program can access a COM port at a time—closing Arduino IDE fixed it immediately.
+7. **Blank ESP32 Serial Monitor & stuck on `Connecting to Wi-Fi`:**
+* Needed to set Serial Monitor to `115200` baud and press the **`EN` (Reset)** button to see startup logs.
+* Learned that ESP32 only supports **2.4 GHz Wi-Fi** (not 5 GHz).
+
+
+8. **Windows Firewall `Access is denied` (Error 5):** Running `New-NetFirewallRule` in a normal PowerShell fails; it must be run in **Terminal / PowerShell (Admin)**.
+9. **Using the onboard LED as a hardware debugger:** Toggling the ESP32's built-in blue LED (`GPIO 2`) on tilt made it immediately obvious that the tilt sensor, ESP32, and Wi-Fi were working even before the laptop bridge was receiving packets.
+
+---
+
+## Future Upgrades
+
+* **100% Standalone (No Laptop):** Add a second ESP32 (using **ESP-NOW** for <10 ms latency) or an **HC-05 Bluetooth module** on the Arduino Uno.
+* **Smooth Proportional Control:** Replace the 2-state tilt sensor with an **MPU-6050** accelerometer/gyroscope to smoothly control every angle from `0°` to `180°`.
+
+```
+
+*Quick note on your earlier message ("checked IPv4 and still not working"):* If you want to finish debugging that last link, the #1 reason Wi-Fi UDP packets still don't arrive after fixing IPv4 + Firewall is **router AP/Client Isolation** (which stops two Wi-Fi devices from talking directly to each other)—connecting both your laptop and ESP32 to a **2.4 GHz phone hotspot** usually bypasses it right away!
+
+```
